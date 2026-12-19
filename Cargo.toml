@@ -1,0 +1,40 @@
+[package]
+name = "voxel-atlas"
+version = "0.1.0"
+edition = "2021"
+description = "Minecraft Java 1.19.4 world editor"
+
+[lib]
+name = "voxel_atlas"
+path = "src/lib.rs"
+
+[dependencies]
+anyhow = "1"
+base64 = "0.22"
+bytemuck = { version = "1", features = ["derive"] }
+eframe = { version = "0.31.1", default-features = false, features = ["default_fonts", "wgpu", "x11", "wayland"] }
+egui-wgpu = { version = "0.31.1", default-features = false }
+fastnbt = "2.6"
+flate2 = "1"
+glam = "0.30"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
+rfd = "0.15"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha1 = "0.10"
+tempfile = "3"
+time = { version = "0.3", features = ["formatting", "macros", "local-offset"] }
+ureq = "2"
+uuid = { version = "1", features = ["v4", "serde"] }
+zip = { version = "4", default-features = false, features = ["deflate"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Gdi",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[profile.dev]
+opt-level = 1

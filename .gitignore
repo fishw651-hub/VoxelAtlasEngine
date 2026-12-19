@@ -1,0 +1,10 @@
+/target/
+/projects/
+
+# Local builds, launchers, run markers, and screenshots.
+/VoxelAtlas-*.exe
+/启动新版模型工作室.cmd
+/startup.out
+/client-sha1.txt
+/client-url.txt
+/*.png
