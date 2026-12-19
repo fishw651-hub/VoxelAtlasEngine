@@ -374,12 +374,32 @@ fn block_editor(ui: &mut Ui, editor: &mut Editor, atlas: &Atlas, index: usize) {
     let id = editor.doc.meta.entries[index].id;
     let mut changed = false;
     let remove;
-    let open_model;
+    let mut open_model = false;
     {
         let entry = &mut editor.doc.meta.entries[index];
         heading(ui, "方块属性", 16.);
         changed |= name_row(ui, &mut entry.name);
-        open_model = ui.button("打开模型工作室").clicked();
+        let thumbnail = super::block_preview::project_thumbnail(ui.ctx(), atlas, entry);
+        ui.horizontal(|ui| {
+            ui.add(egui::Image::new((thumbnail.id(), vec2(96., 96.))));
+            ui.vertical(|ui| {
+                ui.label(RichText::new("3D 方块预览").size(13.).strong().color(TEXT));
+                ui.label(
+                    RichText::new("模型工作室可继续编辑模型层级、六个面的贴图与三维形状。")
+                        .size(10.5)
+                        .color(MUTED),
+                );
+            });
+        });
+        ui.label(RichText::new("描述").size(12.).color(MUTED));
+        changed |= ui
+            .add(
+                egui::TextEdit::multiline(&mut entry.block.description)
+                    .desired_rows(2)
+                    .hint_text("填写方块用途或说明，仅作为编辑器元数据保存")
+                    .desired_width(f32::INFINITY),
+            )
+            .changed();
         ui.label(RichText::new("原版资源 ID").size(12.).color(MUTED));
         let identifier_changed = ui
             .add(field(&mut entry.identifier).desired_width(f32::INFINITY))
@@ -400,6 +420,8 @@ fn block_editor(ui: &mut Ui, editor: &mut Editor, atlas: &Atlas, index: usize) {
                 .size(11.5),
             );
         }
+        ui.separator();
+        ui.label(RichText::new("特殊设置").size(13.5).strong().color(TEXT));
         let properties = atlas.block_properties(&entry.identifier);
         if !properties.is_empty() {
             ui.add_space(4.);
@@ -543,6 +565,14 @@ fn block_editor(ui: &mut Ui, editor: &mut Editor, atlas: &Atlas, index: usize) {
             &graphs,
             &mut editor.logic_window,
         );
+        ui.separator();
+        ui.label(
+            RichText::new("模型、动画与事件")
+                .size(13.5)
+                .strong()
+                .color(TEXT),
+        );
+        open_model = ui.button("打开模型工作室").clicked();
         changed |= super::animation::presets(ui, entry, &mut editor.open_animation);
         if ui
             .button("设为放置画笔")
@@ -554,9 +584,11 @@ fn block_editor(ui: &mut Ui, editor: &mut Editor, atlas: &Atlas, index: usize) {
             editor.tool = Tool::Place;
         }
         ui.label(
-            RichText::new("在视口中右键点击已放置的方块，可以给它添加点击 / 挖掘等事件。")
-                .size(10.5)
-                .color(MUTED),
+            RichText::new(
+                "方块事件绑定在具体位置；请在地图中选中已放置的方块，在右侧的「创建事件」中添加。",
+            )
+            .size(10.5)
+            .color(MUTED),
         );
         remove = delete_button(ui, "移除方块项目");
     }
@@ -844,6 +876,49 @@ fn animal_fields(ui: &mut Ui, entry: &mut Entry, _index: usize) -> bool {
             .checkbox(&mut entry.creature.movable, "可以移动")
             .on_hover_text("关闭后导出成 NoAI，生物会站在原地不动")
             .changed();
+        if entry.model.enabled {
+            ui.label(RichText::new("寻路逻辑").size(12.).color(MUTED));
+            egui::ComboBox::from_id_salt(("creature pathfinding", entry.id))
+                .selected_text(
+                    entry
+                        .creature
+                        .pathfinding
+                        .map_or("尚未选择", project::CreaturePathfinding::label)
+                        .to_owned(),
+                )
+                .show_ui(ui, |ui| {
+                    for pathfinding in [
+                        project::CreaturePathfinding::Villager,
+                        project::CreaturePathfinding::Zombie,
+                    ] {
+                        if ui
+                            .selectable_label(
+                                entry.creature.pathfinding == Some(pathfinding),
+                                pathfinding.label(),
+                            )
+                            .clicked()
+                        {
+                            entry.creature.pathfinding = Some(pathfinding);
+                            changed = true;
+                        }
+                    }
+                });
+            ui.label(
+                RichText::new(if entry.creature.movable {
+                    "无模组时通过对应的原版生物实现寻路，会沿用该生物完整的 AI 行为；外观仍使用项目模型。"
+                } else {
+                    "已关闭“可以移动”，选择的寻路逻辑暂不生效。"
+                })
+                .size(10.5)
+                .color(MUTED),
+            );
+        } else {
+            ui.label(
+                RichText::new("启用自定义模型后可以选择村民或僵尸寻路逻辑。")
+                    .size(10.5)
+                    .color(MUTED),
+            );
+        }
     } else {
         ui.label(
             RichText::new("人形生物用盔甲架显示，不会移动")

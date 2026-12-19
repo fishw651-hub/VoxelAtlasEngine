@@ -353,6 +353,29 @@ impl Pack {
             // Structured controls are appended last so their values win for the same key.
             tags.insert(0, raw.to_owned());
         }
+        if base == "written_book" {
+            if let Some(book) = &vanilla.book {
+                book.validate()
+                    .with_context(|| format!("“{}”的成书内容无效", entry.name))?;
+                tags.push(format!("title:{}", snbt_string(book.title.trim())));
+                tags.push(format!("author:{}", snbt_string(book.author.trim())));
+                let pages = book
+                    .pages
+                    .iter()
+                    .map(|page| {
+                        let component = json!({
+                            "text": "",
+                            "extra": text_json(page, None)
+                        })
+                        .to_string();
+                        snbt_string(&component)
+                    })
+                    .collect::<Vec<_>>()
+                    .join(",");
+                tags.push(format!("pages:[{pages}]"));
+                tags.push("generation:0".into());
+            }
+        }
         self.function(
             &format!("{root}/give"),
             format!("give @s {item_id}{{{}}} 1\n", tags.join(",")),

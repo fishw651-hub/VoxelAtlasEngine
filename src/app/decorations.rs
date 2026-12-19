@@ -83,18 +83,16 @@ pub(super) fn begin_sign(editor: &mut Editor, support: Pos) {
             return;
         }
     };
-    let id = editor
+    let exists = editor
         .doc
         .meta
         .decorations
         .iter()
-        .find(|decoration| decoration.position == support && decoration.face.is_none())
-        .map(|decoration| decoration.id);
-    if let Some(id) = id {
-        select(editor, id);
+        .any(|decoration| decoration.position == support && decoration.face.is_none());
+    if exists {
+        editor.sign_draft = None;
     } else {
         let id = Uuid::new_v4();
-        select(editor, id);
         editor.sign_draft = Some(Decoration {
             id,
             position: support,
@@ -105,7 +103,62 @@ pub(super) fn begin_sign(editor: &mut Editor, support: Pos) {
             },
         });
     }
+    editor.selection = None;
+    editor.binding_selection = None;
+    editor.decoration_selection = None;
+    editor.block_selection = Some(support);
     editor.status = ("在右侧操作栏编辑告示牌文字".into(), false);
+}
+
+/// Sign text is the second layer of the block inspector. It shares the lazy
+/// decoration record with the old decoration panel, so merely selecting a sign
+/// never creates project data.
+pub(super) fn sign_section(ui: &mut Ui, editor: &mut Editor, support: Pos) -> bool {
+    let index = editor
+        .doc
+        .meta
+        .decorations
+        .iter()
+        .position(|decoration| decoration.position == support && decoration.face.is_none());
+    let Some(id) = index
+        .map(|index| editor.doc.meta.decorations[index].id)
+        .or_else(|| editor.sign_draft.as_ref().map(|draft| draft.id))
+    else {
+        return false;
+    };
+    let decoration = if let Some(index) = index {
+        &mut editor.doc.meta.decorations[index]
+    } else if let Some(draft) = editor.sign_draft.as_mut().filter(|draft| draft.id == id) {
+        draft
+    } else {
+        return false;
+    };
+    let mut changed = false;
+    if let DecorationContent::Sign { lines, .. } = &mut decoration.content {
+        for (index, line) in lines.iter_mut().enumerate() {
+            ui.label(format!("第 {} 行", index + 1));
+            let mut text = line.as_ref().unwrap_or(&editor.sign_lines[index]).clone();
+            if ui
+                .add(field(&mut text).desired_width(f32::INFINITY))
+                .changed()
+            {
+                *line = Some(text);
+                changed = true;
+            }
+        }
+        ui.label(
+            RichText::new("支持 &a、&l 等文字格式；第一次修改后才会保存为项目装饰。")
+                .size(10.5)
+                .color(MUTED),
+        );
+    }
+    if changed && index.is_none() {
+        if let Some(draft) = editor.sign_draft.take() {
+            editor.doc.meta.decorations.push(draft);
+        }
+    }
+    editor.doc.dirty |= changed;
+    changed
 }
 
 pub(super) fn place_painting(editor: &mut Editor, support: Pos, position: Pos) -> Result<()> {

@@ -2063,6 +2063,16 @@ fn creature(
         "“{}”的原版生物模型 ID 无效",
         entry.name
     );
+    let ai_entity =
+        custom_model.and_then(|_| mob.pathfinding.map(super::CreaturePathfinding::entity));
+    if let Some(entity) = ai_entity {
+        ensure!(
+            valid_identifier(entity),
+            "“{}”的寻路逻辑实体 ID 无效",
+            entry.name
+        );
+    }
+    let spawn_entity = ai_entity.unwrap_or(model);
     ensure!(
         (0.5..=1024.).contains(&mob.health) && (0.25..=3.).contains(&mob.scale),
         "“{}”的生命值或模型尺寸无效",
@@ -2118,7 +2128,7 @@ fn creature(
     }
     let health = mob.health;
     let mut command = format!(
-        "summon {model} {position} {{{extra}CustomName:{name},Health:{health}f,Attributes:[{{Name:\"minecraft:generic.max_health\",Base:{health}d}}],Tags:[{tags}],Passengers:[{}]}}\n",
+        "summon {spawn_entity} {position} {{{extra}CustomName:{name},Health:{health}f,Attributes:[{{Name:\"minecraft:generic.max_health\",Base:{health}d}}],Tags:[{tags}],Passengers:[{}]}}\n",
         parts.join(",")
     );
     if let Some(source) = source {
@@ -3150,6 +3160,77 @@ mod tests {
         assert!(text.contains("clear @s minecraft:diamond 0"));
         assert!(text.contains("say gained"));
         assert!(text.contains("if score @s vc"));
+        Ok(())
+    }
+
+    #[test]
+    fn written_book_exports_title_author_and_component_pages() -> Result<()> {
+        let mut meta = Meta::new(super::super::Details::default());
+        let mut entry = Entry::new(Kind::Item, "旅行手记", "");
+        let id = entry.id;
+        entry.item.as_mut().unwrap().vanilla = Some(super::super::VanillaItem {
+            base: "minecraft:written_book".into(),
+            nbt: "{title:\"raw\",Other:1b}".into(),
+            book: Some(crate::project::BookContent {
+                title: "海边的\"灯塔\"".into(),
+                author: "记录者".into(),
+                pages: vec!["第一行\n第二行".into(), "&a绿色一页".into()],
+            }),
+            ..Default::default()
+        });
+        meta.entries.push(entry);
+        let pack = build(&meta, Path::new("."))?;
+        let body = String::from_utf8(
+            pack.files[&format!("data/voxel_atlas/functions/items/{id}/give.mcfunction")].clone(),
+        )?;
+        assert!(body.starts_with("give @s minecraft:written_book{"));
+        assert!(body.contains("Other:1b"));
+        assert!(body.contains("title:\"海边的\\\"灯塔\\\"\""));
+        assert!(body.contains("author:\"记录者\""));
+        assert!(body.contains("pages:["));
+        assert!(body.contains("第一行"));
+        assert!(body.contains("第二行"));
+        assert!(body.contains("generation:0"));
+        assert!(body.rfind("title:\"海边的").unwrap() > body.find("title:\"raw\"").unwrap());
+        Ok(())
+    }
+
+    #[test]
+    fn invalid_written_book_fails_with_a_field_error() {
+        let mut meta = Meta::new(super::super::Details::default());
+        let mut entry = Entry::new(Kind::Item, "坏书", "");
+        entry.item.as_mut().unwrap().vanilla = Some(super::super::VanillaItem {
+            base: "minecraft:written_book".into(),
+            book: Some(crate::project::BookContent::new("有标题")),
+            ..Default::default()
+        });
+        meta.entries.push(entry);
+        let error = match build(&meta, Path::new(".")) {
+            Err(error) => format!("{error:#}"),
+            Ok(_) => panic!("无效成书应该导出失败"),
+        };
+        assert!(error.contains("著作人"), "{error}");
+    }
+
+    #[test]
+    fn custom_animal_uses_selected_vanilla_ai_carrier_only_when_moved_by_ai() -> Result<()> {
+        let mut entry = Entry::new(Kind::Creature, "巡林者", "minecraft:pig");
+        entry.creature.model = "minecraft:pig".into();
+        entry.creature.pathfinding = Some(super::super::CreaturePathfinding::Villager);
+        let villager = creature(&entry, "va_tag", false, true, "0 64 0", None, Some(901))?;
+        assert!(villager.contains("summon minecraft:villager 0 64 0"));
+        assert!(villager.contains("Invisible:1b"));
+        assert!(villager.contains("item_display"));
+        assert!(!villager.contains("summon minecraft:pig"));
+        entry.creature.pathfinding = Some(super::super::CreaturePathfinding::Zombie);
+        let zombie = creature(&entry, "va_tag", true, true, "0 64 0", None, Some(901))?;
+        assert!(zombie.contains("summon minecraft:zombie 0 64 0"));
+        assert!(zombie.contains("NoAI:1b"));
+        entry.creature.pathfinding = None;
+        let fallback = creature(&entry, "va_tag", false, true, "0 64 0", None, Some(901))?;
+        assert!(fallback.contains("summon minecraft:pig 0 64 0"));
+        let no_custom_model = creature(&entry, "va_tag", false, true, "0 64 0", None, None)?;
+        assert!(no_custom_model.contains("summon minecraft:pig 0 64 0"));
         Ok(())
     }
 }

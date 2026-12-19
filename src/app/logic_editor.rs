@@ -1617,6 +1617,7 @@ mod tests {
             nbt: "{Unbreakable:1b}".into(),
             use_graph: Some(logic_id),
             usage: project::VanillaUse::Attack,
+            book: None,
         });
         doc.meta.entries.extend([logic, item]);
         store.save(&mut doc, &Cover::Keep)?;

@@ -23,8 +23,8 @@ mod pack;
 mod skin;
 pub use animation::*;
 pub use item::{
-    vanilla_items, ItemConfig, ItemEnchantment, ItemType, VanillaItem, VanillaUse,
-    ITEM_TEXTURE_SIZE,
+    vanilla_items, BookContent, ItemConfig, ItemEnchantment, ItemType, VanillaItem, VanillaUse,
+    BOOK_AUTHOR_MAX, BOOK_PAGES_MAX, BOOK_PAGE_MAX, BOOK_TITLE_MAX, ITEM_TEXTURE_SIZE,
 };
 pub use logic::*;
 pub use map_art::{load as load_map_art, rgb as map_art_rgb, SIZE as MAP_ART_SIZE};
@@ -142,6 +142,7 @@ impl CreatureRole {
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct BlockConfig {
+    pub description: String,
     pub hardness: f32,
     pub diggable: bool,
     pub gravity: bool,
@@ -155,6 +156,7 @@ pub struct BlockConfig {
 impl Default for BlockConfig {
     fn default() -> Self {
         Self {
+            description: String::new(),
             hardness: 1.5,
             diggable: true,
             gravity: false,
@@ -179,6 +181,30 @@ impl CreatureKind {
         match self {
             Self::Humanoid => "人形生物",
             Self::Animal => "动物生物",
+        }
+    }
+}
+
+/// Vanilla mob AI used by a custom-displayed animal. Data packs cannot replace
+/// only pathfinding, so the selected carrier's AI is what the creature uses.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum CreaturePathfinding {
+    Villager,
+    Zombie,
+}
+
+impl CreaturePathfinding {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Villager => "村民",
+            Self::Zombie => "僵尸",
+        }
+    }
+
+    pub fn entity(self) -> &'static str {
+        match self {
+            Self::Villager => "minecraft:villager",
+            Self::Zombie => "minecraft:zombie",
         }
     }
 }
@@ -211,6 +237,10 @@ pub struct CreatureConfig {
     /// 视角是否一直面向最近的玩家。
     pub look_at_player: bool,
     pub look_distance: f32,
+    /// `None` preserves the old behavior where the displayed model entity also
+    /// supplies the AI. Custom animals may explicitly choose an AI carrier.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pathfinding: Option<CreaturePathfinding>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -271,6 +301,7 @@ impl Default for CreatureConfig {
             movable: true,
             look_at_player: false,
             look_distance: 16.,
+            pathfinding: None,
         }
     }
 }

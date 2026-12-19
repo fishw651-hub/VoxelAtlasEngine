@@ -9,6 +9,12 @@ pub(super) fn vanilla_panel(ui: &mut Ui, editor: &mut Editor, atlas: &Atlas, ind
     let mut changed = ui
         .add(field(&mut entry.name).desired_width(f32::INFINITY))
         .changed();
+    let default_book_title = entry
+        .item
+        .as_ref()
+        .and_then(|config| config.display_name.clone())
+        .filter(|name| !name.trim().is_empty())
+        .unwrap_or_else(|| project::plain(&entry.name));
     let config = entry.item.as_mut().unwrap();
     let item = config.vanilla.as_mut().unwrap();
     let key = ui.id().with(("item search", entry.id));
@@ -53,6 +59,7 @@ pub(super) fn vanilla_panel(ui: &mut Ui, editor: &mut Editor, atlas: &Atlas, ind
                 });
         });
     ui.ctx().data_mut(|data| data.insert_temp(key, search));
+    let previous_base = item.base.trim_start_matches("minecraft:").to_owned();
     ui.label("显示名称");
     let mut name = config.display_name.clone().unwrap_or_default();
     if ui
@@ -70,6 +77,52 @@ pub(super) fn vanilla_panel(ui: &mut Ui, editor: &mut Editor, atlas: &Atlas, ind
                 .desired_width(f32::INFINITY),
         )
         .changed();
+    let book_base = item.base.trim_start_matches("minecraft:");
+    if book_base != previous_base && book_base == "written_book" && item.book.is_none() {
+        item.book = Some(project::BookContent::new(default_book_title.clone()));
+        changed = true;
+    }
+    if book_base == "writable_book" {
+        ui.label(
+            RichText::new("书与笔需要玩家签名后才有著作人；要预先设置书名和正文，请改为成书。")
+                .size(11.)
+                .color(MUTED),
+        );
+        if ui.button("改为成书并编辑内容").clicked() {
+            item.base = "minecraft:written_book".into();
+            item.book
+                .get_or_insert_with(|| project::BookContent::new(default_book_title.clone()));
+            changed = true;
+        }
+    } else if book_base == "written_book" {
+        if item.book.is_some() {
+            ui.separator();
+            ui.label(RichText::new("书籍内容").size(13.).strong().color(TEXT));
+            ui.label(
+                RichText::new("书名和著作人与物品显示名称、描述分开保存。")
+                    .size(11.)
+                    .color(MUTED),
+            );
+            if let Some(book) = item.book.as_mut() {
+                changed |= book_editor(ui, book);
+            }
+            if item.book.is_some()
+                && ui
+                    .button(RichText::new("移除成书内容").color(RED))
+                    .clicked()
+            {
+                item.book = None;
+                changed = true;
+            }
+        } else if ui.button("填写书籍内容").clicked() {
+            item.book = Some(project::BookContent::new(default_book_title.clone()));
+            changed = true;
+        }
+    } else if ui.button("添加书籍").clicked() {
+        item.base = "minecraft:written_book".into();
+        item.book = Some(project::BookContent::new(default_book_title.clone()));
+        changed = true;
+    }
     ui.separator();
     ui.label("附魔");
     let mut remove = None;
@@ -129,6 +182,123 @@ pub(super) fn vanilla_panel(ui: &mut Ui, editor: &mut Editor, atlas: &Atlas, ind
             .copy_text(format!("/function voxel_atlas:items/{}/give", entry.id));
     }
     editor.doc.dirty |= changed;
+}
+
+fn book_editor(ui: &mut Ui, book: &mut project::BookContent) -> bool {
+    let mut changed = false;
+    ui.label(
+        RichText::new(format!(
+            "书名  {}/{}",
+            book.title.chars().count(),
+            project::BOOK_TITLE_MAX
+        ))
+        .size(11.5)
+        .color(MUTED),
+    );
+    changed |= ui
+        .add(field(&mut book.title).desired_width(f32::INFINITY))
+        .changed();
+    ui.label(
+        RichText::new(format!(
+            "著作人  {}/{}",
+            book.author.chars().count(),
+            project::BOOK_AUTHOR_MAX
+        ))
+        .size(11.5)
+        .color(MUTED),
+    );
+    changed |= ui
+        .add(field(&mut book.author).desired_width(f32::INFINITY))
+        .changed();
+    ui.add_space(4.);
+    ui.horizontal(|ui| {
+        ui.label(RichText::new(format!(
+            "页面 {}/{}",
+            book.pages.len(),
+            project::BOOK_PAGES_MAX
+        )));
+        if book.pages.len() < project::BOOK_PAGES_MAX && ui.button("+ 添加一页").clicked() {
+            book.pages.push(String::new());
+            changed = true;
+        }
+    });
+    let mut remove = None;
+    let mut move_up = None;
+    let mut move_down = None;
+    let page_count = book.pages.len();
+    for (index, page) in book.pages.iter_mut().enumerate() {
+        Frame::new()
+            .fill(INSET)
+            .stroke(Stroke::new(1_f32, LINE))
+            .corner_radius(5.)
+            .inner_margin(Margin::symmetric(6, 5))
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.label(
+                        RichText::new(format!(
+                            "第 {} 页  {}/{}",
+                            index + 1,
+                            page.chars().count(),
+                            project::BOOK_PAGE_MAX
+                        ))
+                        .size(11.)
+                        .color(MUTED),
+                    );
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if ui
+                            .add_enabled(page_count > 1, egui::Button::new("删除").frame(false))
+                            .clicked()
+                        {
+                            remove = Some(index);
+                        }
+                        if ui
+                            .add_enabled(
+                                index + 1 < page_count,
+                                egui::Button::new("↓").frame(false),
+                            )
+                            .on_hover_text("下移一页")
+                            .clicked()
+                        {
+                            move_down = Some(index);
+                        }
+                        if ui
+                            .add_enabled(index > 0, egui::Button::new("↑").frame(false))
+                            .on_hover_text("上移一页")
+                            .clicked()
+                        {
+                            move_up = Some(index);
+                        }
+                    });
+                });
+                changed |= ui
+                    .add(
+                        egui::TextEdit::multiline(page)
+                            .desired_rows(4)
+                            .desired_width(f32::INFINITY)
+                            .hint_text("这一页的正文，可换行，也支持 &a、&l 等文字格式"),
+                    )
+                    .changed();
+            });
+        ui.add_space(3.);
+    }
+    if let Some(index) = remove {
+        book.pages.remove(index);
+        changed = true;
+    } else if let Some(index) = move_up {
+        if index > 0 {
+            book.pages.swap(index, index - 1);
+            changed = true;
+        }
+    } else if let Some(index) = move_down {
+        if index + 1 < book.pages.len() {
+            book.pages.swap(index, index + 1);
+            changed = true;
+        }
+    }
+    if let Err(error) = book.validate() {
+        ui.colored_label(RED, format!("{error:#}"));
+    }
+    changed
 }
 
 const ENCHANTMENTS: &str =
